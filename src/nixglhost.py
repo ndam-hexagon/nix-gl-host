@@ -392,6 +392,9 @@ def copy_and_patch_libs(
     real_files = [dso for dso in dsos if not dso.is_symlink]
     symlinks = [dso for dso in dsos if dso.is_symlink]
 
+    # Build a set of all filenames being copied (for resolving absolute symlinks)
+    all_filenames = {dso.name for dso in dsos}
+
     # First, copy all real files
     for dso in real_files:
         source_path = Path(dso.fullpath)
@@ -407,21 +410,41 @@ def copy_and_patch_libs(
     for dso in symlinks:
         source_path = Path(dso.fullpath)
         newpath = dest_path / source_path.name
+        symlink_target = dso.symlink_target
 
-        # Validate that symlink target is in the same directory
-        if dso.symlink_target and (
-            "/" in dso.symlink_target or dso.symlink_target.startswith("..")
+        # Handle symlinks with absolute paths or parent directory references
+        if symlink_target and (
+            "/" in symlink_target or symlink_target.startswith("..")
         ):
-            print(
-                f"WARNING: Symlink {dso.name} points outside its directory: {dso.symlink_target}. "
-                f"This may result in a broken symlink in the cache.",
-                file=sys.stderr,
-            )
+            # For absolute paths, check if the target basename is in our copied files
+            if symlink_target.startswith("/"):
+                target_basename = os.path.basename(symlink_target)
+                if target_basename in all_filenames:
+                    # Target file is also being copied, convert to relative path
+                    log_info(
+                        f"Converting absolute symlink {dso.name} -> {symlink_target} "
+                        f"to relative -> {target_basename}"
+                    )
+                    symlink_target = target_basename
+                else:
+                    # Target is truly outside our set of files
+                    print(
+                        f"WARNING: Symlink {dso.name} points outside its directory: {dso.symlink_target}. "
+                        f"This may result in a broken symlink in the cache.",
+                        file=sys.stderr,
+                    )
+            else:
+                # Relative path with "/" or starts with ".." - warn
+                print(
+                    f"WARNING: Symlink {dso.name} points outside its directory: {dso.symlink_target}. "
+                    f"This may result in a broken symlink in the cache.",
+                    file=sys.stderr,
+                )
 
-        log_info(f"Creating symlink {newpath} -> {dso.symlink_target}")
+        log_info(f"Creating symlink {newpath} -> {symlink_target}")
         if newpath.exists() or newpath.is_symlink():
             newpath.unlink()
-        newpath.symlink_to(dso.symlink_target)
+        newpath.symlink_to(symlink_target)
 
     # Only patch real files, not symlinks
     if new_paths:
