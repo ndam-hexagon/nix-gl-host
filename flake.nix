@@ -1,9 +1,16 @@
 {
   description = "Gluing host OpenGL drivers to a Nix-built binary";
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+    treefmt-nix = {
+      url = "github:numtide/treefmt-nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+  };
   outputs =
     { self
     , nixpkgs
+    , treefmt-nix
     }:
     let
       systems = [
@@ -11,6 +18,11 @@
         "aarch64-linux"
       ];
       eachSystem = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+      treefmtEval = eachSystem (pkgs: treefmt-nix.lib.evalModule pkgs {
+        projectRootFile = "flake.nix";
+        programs.nixpkgs-fmt.enable = true;
+        programs.black.enable = true;
+      });
     in
     {
       packages = eachSystem (pkgs: {
@@ -27,8 +39,12 @@
         nix-gl-host = final.callPackage ./default.nix { };
       };
 
-      formatter = eachSystem (pkgs: pkgs.nixpkgs-fmt);
+      formatter = eachSystem (pkgs: treefmtEval.${pkgs.system}.config.build.wrapper);
 
-      checks = self.packages;
+      checks = eachSystem (pkgs:
+        self.packages.${pkgs.system} // {
+          formatting = treefmtEval.${pkgs.system}.config.build.check self;
+        }
+      );
     };
 }
