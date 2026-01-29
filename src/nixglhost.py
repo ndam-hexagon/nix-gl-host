@@ -419,7 +419,28 @@ def copy_and_patch_libs(
             # For absolute paths, check if the target basename is in our copied files
             if symlink_target.startswith("/"):
                 target_basename = os.path.basename(symlink_target)
-                if target_basename in all_filenames:
+                if target_basename == dso.name:
+                    # Symlink would be self-referential after conversion!
+                    # This happens when a symlink points to an absolute path with
+                    # the same basename (e.g., Nix store symlinks).
+                    # Instead of creating a circular symlink, copy the actual file.
+                    resolved_path = os.path.realpath(dso.fullpath)
+                    if os.path.isfile(resolved_path) and resolved_path != dso.fullpath:
+                        log_info(
+                            f"Symlink {dso.name} would be self-referential, "
+                            f"copying resolved file {resolved_path} instead"
+                        )
+                        shutil.copyfile(resolved_path, newpath)
+                        newpath.chmod(newpath.stat().st_mode | stat.S_IWUSR)
+                        new_paths.append(str(newpath))
+                        continue  # Skip symlink creation
+                    else:
+                        print(
+                            f"WARNING: Symlink {dso.name} is self-referential and cannot be resolved. "
+                            f"This may result in a broken symlink in the cache.",
+                            file=sys.stderr,
+                        )
+                elif target_basename in all_filenames:
                     # Target file is also being copied, convert to relative path
                     log_info(
                         f"Converting absolute symlink {dso.name} -> {symlink_target} "

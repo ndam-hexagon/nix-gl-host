@@ -297,6 +297,45 @@ class TestSymlinkPreservation(unittest.TestCase):
         finally:
             sys.stderr = old_stderr
 
+    def test_self_referential_symlink_copies_resolved_file(self):
+        """Test that symlinks that would become self-referential are resolved and copied.
+
+        This handles the case where a symlink points to an absolute path with the same
+        basename (e.g., Nix store symlinks like libGLX.so.0.0.0 -> /nix/store/.../libGLX.so.0.0.0).
+        Instead of creating a circular symlink, we should copy the actual file.
+        """
+        # Create the actual library file (simulating what's in the Nix store)
+        actual_lib_dir = Path(self.temp_dir) / "nix_store_lib"
+        actual_lib_dir.mkdir()
+        actual_lib_file = actual_lib_dir / "libGLX.so.0.0.0"
+        actual_lib_file.write_bytes(b"\x7fELF" + b"fake ELF content")
+
+        # Create a symlink in source_dir that points to the absolute path
+        # (simulating how Nix store might have symlinks)
+        source_symlink = self.source_dir / "libGLX.so.0.0.0"
+        source_symlink.symlink_to(str(actual_lib_file))
+
+        # Create ResolvedLib representing the symlink
+        lib_self_ref = ResolvedLib(
+            name="libGLX.so.0.0.0",
+            dirpath=str(self.source_dir),
+            fullpath=str(source_symlink),
+            last_modification=1234567890.0,
+            size=0,
+            is_symlink=True,
+            symlink_target=str(actual_lib_file),  # Absolute path with same basename
+        )
+
+        with patch("nixglhost.patch_dsos"):
+            copy_and_patch_libs([lib_self_ref], str(self.dest_dir))
+
+        # The destination should have a real file, not a symlink
+        dest_file = self.dest_dir / "libGLX.so.0.0.0"
+        self.assertTrue(dest_file.exists())
+        self.assertFalse(dest_file.is_symlink())
+        # Content should be the actual file content
+        self.assertEqual(dest_file.read_bytes(), b"\x7fELF" + b"fake ELF content")
+
 
 if __name__ == "__main__":
     unittest.main()
