@@ -302,7 +302,13 @@ def get_ld_paths() -> List[str]:
             "/usr/lib/wsl/lib",
         ]
     )
-    return [path for path in paths if os.path.isdir(path)]
+    # Filter out Nix store paths - nix-gl-host's purpose is to use HOST GL libraries,
+    # not Nix ones. Including Nix libglvnd would cause ABI mismatches with host Mesa.
+    return [
+        path
+        for path in paths
+        if os.path.isdir(path) and not path.startswith("/nix/store")
+    ]
 
 
 def resolve_libraries(path: str, files_patterns: List[str]) -> List[ResolvedLib]:
