@@ -302,12 +302,16 @@ def get_ld_paths() -> List[str]:
             "/usr/lib/wsl/lib",
         ]
     )
-    # Filter out Nix store paths - nix-gl-host's purpose is to use HOST GL libraries,
-    # not Nix ones. Including Nix libglvnd would cause ABI mismatches with host Mesa.
+    # Filter out paths that shouldn't be used as sources for GL libraries:
+    # 1. /nix/store - Nix libraries would cause ABI mismatches with host Mesa
+    # 2. nix-gl-host cache - Don't use our own cache as a source (causes corruption)
+    cache_dir = os.path.join(os.environ.get("HOME", ""), ".cache", "nix-gl-host")
     return [
         path
         for path in paths
-        if os.path.isdir(path) and not path.startswith("/nix/store")
+        if os.path.isdir(path)
+        and not path.startswith("/nix/store")
+        and not path.startswith(cache_dir)
     ]
 
 
