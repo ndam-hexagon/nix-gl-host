@@ -303,16 +303,30 @@ def get_ld_paths() -> List[str]:
         ]
     )
     # Filter out paths that shouldn't be used as sources for GL libraries:
-    # 1. /nix/store - Nix libraries would cause ABI mismatches with host Mesa
+    # 1. /nix/store - Nix libraries would cause ABI mismatches with host Mesa.
+    #    We check both the path itself AND its realpath, since paths like
+    #    /run/opengl-driver/lib are symlink farms pointing into /nix/store.
     # 2. nix-gl-host cache - Don't use our own cache as a source (causes corruption)
     cache_dir = os.path.join(os.environ.get("HOME", ""), ".cache", "nix-gl-host")
-    return [
-        path
-        for path in paths
-        if os.path.isdir(path)
-        and not path.startswith("/nix/store")
-        and not path.startswith(cache_dir)
-    ]
+    filtered = []
+    seen_realpaths = set()
+    for path in paths:
+        if not os.path.isdir(path):
+            continue
+        resolved = os.path.realpath(path)
+        if resolved.startswith("/nix/store"):
+            continue
+        if path.startswith("/nix/store"):
+            continue
+        if path.startswith(cache_dir) or resolved.startswith(cache_dir):
+            continue
+        # Deduplicate paths that resolve to the same directory (e.g. /lib
+        # and /usr/lib on usr-merged distros like modern Debian/Ubuntu)
+        if resolved in seen_realpaths:
+            continue
+        seen_realpaths.add(resolved)
+        filtered.append(path)
+    return filtered
 
 
 def resolve_libraries(path: str, files_patterns: List[str]) -> List[ResolvedLib]:
