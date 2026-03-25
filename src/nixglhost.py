@@ -448,19 +448,46 @@ def copy_and_patch_libs(
                     )
                     symlink_target = target_basename
                 else:
-                    # Target is truly outside our set of files
+                    # Target is truly outside our set of files - resolve and copy
+                    resolved_path = os.path.realpath(dso.fullpath)
+                    if os.path.isfile(resolved_path):
+                        log_info(
+                            f"Symlink {dso.name} points outside its directory "
+                            f"({dso.symlink_target}), copying resolved file "
+                            f"{resolved_path} instead"
+                        )
+                        shutil.copyfile(resolved_path, newpath)
+                        newpath.chmod(newpath.stat().st_mode | stat.S_IWUSR)
+                        new_paths.append(str(newpath))
+                        continue  # Skip symlink creation
+                    else:
+                        print(
+                            f"WARNING: Symlink {dso.name} points outside its directory: {dso.symlink_target} "
+                            f"and cannot be resolved. This may result in a broken symlink in the cache.",
+                            file=sys.stderr,
+                        )
+            else:
+                # Relative path with "/" or starts with ".." - resolve and copy
+                # the actual file instead of creating a broken symlink.
+                # This commonly happens with VA-API drivers that symlink to
+                # ../libgallium-*.so in a parent directory.
+                resolved_path = os.path.realpath(dso.fullpath)
+                if os.path.isfile(resolved_path):
+                    log_info(
+                        f"Symlink {dso.name} points outside its directory "
+                        f"({dso.symlink_target}), copying resolved file "
+                        f"{resolved_path} instead"
+                    )
+                    shutil.copyfile(resolved_path, newpath)
+                    newpath.chmod(newpath.stat().st_mode | stat.S_IWUSR)
+                    new_paths.append(str(newpath))
+                    continue  # Skip symlink creation
+                else:
                     print(
-                        f"WARNING: Symlink {dso.name} points outside its directory: {dso.symlink_target}. "
-                        f"This may result in a broken symlink in the cache.",
+                        f"WARNING: Symlink {dso.name} points outside its directory: {dso.symlink_target} "
+                        f"and cannot be resolved. This may result in a broken symlink in the cache.",
                         file=sys.stderr,
                     )
-            else:
-                # Relative path with "/" or starts with ".." - warn
-                print(
-                    f"WARNING: Symlink {dso.name} points outside its directory: {dso.symlink_target}. "
-                    f"This may result in a broken symlink in the cache.",
-                    file=sys.stderr,
-                )
 
         log_info(f"Creating symlink {newpath} -> {symlink_target}")
         if newpath.exists() or newpath.is_symlink():
