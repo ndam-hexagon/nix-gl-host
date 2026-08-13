@@ -175,7 +175,7 @@ class CacheDirContent:
 
     def __init__(self, paths: List[LibraryPath], version: int = CACHE_VERSION):
         self.paths: List[LibraryPath] = paths
-        self.version: int = CACHE_VERSION
+        self.version: int = version
 
     def to_json(self):
         d = {"paths": [p.to_dict() for p in self.paths], "version": self.version}

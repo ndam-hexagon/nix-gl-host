@@ -1,4 +1,5 @@
 import unittest
+import json
 import os
 import tempfile
 from pathlib import Path
@@ -10,6 +11,8 @@ from nixglhost import (
     ResolvedLib,
     resolve_libraries,
     copy_and_patch_libs,
+    is_dso_cache_up_to_date,
+    CACHE_VERSION,
     CUDA_DSO_PATTERNS,
 )
 
@@ -80,6 +83,22 @@ class TestCacheSerializer(unittest.TestCase):
         self.assertEqual(cdc, commut_cdc)
         self.assertNotEqual(cdc, wrong_cdc)
         self.assertNotEqual(commut_cdc, wrong_cdc)
+
+    def test_stale_cache_version_is_not_up_to_date(self):
+        """A cache.json written under an older CACHE_VERSION must be considered stale"""
+        dsos = CacheDirContent(paths=[])
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cache_file_path = os.path.join(tmpdir, "cache.json")
+
+            def write_cache(version):
+                with open(cache_file_path, "w", encoding="utf8") as f:
+                    f.write(json.dumps({"paths": [], "version": version}))
+
+            write_cache(CACHE_VERSION - 1)
+            self.assertFalse(is_dso_cache_up_to_date(dsos, cache_file_path))
+
+            write_cache(CACHE_VERSION)
+            self.assertTrue(is_dso_cache_up_to_date(dsos, cache_file_path))
 
 
 class TestSymlinkPreservation(unittest.TestCase):
